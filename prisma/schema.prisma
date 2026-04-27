@@ -1,0 +1,392 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Utilisateurs avec rôles multiples
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  phone     String?  @unique("+229")
+  avatar    String?
+  role      UserRole @default(CUSTOMER)
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  seller      Seller?
+  customer    Customer?
+  reviews     Review[]
+  messages    Message[]
+  orders      Order[]
+  sessions    Session[]
+  accounts    Account[]
+
+  @@map("users")
+}
+
+// Rôles utilisateurs
+enum UserRole {
+  CUSTOMER
+  SELLER
+  ADMIN
+}
+
+// Vendeurs (validation requise)
+model Seller {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  businessName String?
+  description String?
+  banner      String?
+  verified    Boolean  @default(false)
+  rating      Float    @default(0)
+  totalSales  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products     Product[]
+  services     Service[]
+  ebooks       Ebook[]
+  reviews      Review[]
+  withdrawals  Withdrawal[]
+  coupons      Coupon[]
+  shopSettings ShopSettings?
+
+  @@map("sellers")
+}
+
+// Clients
+model Customer {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  address   String?
+  city      String?  // Cotonou, Abomey-Calavi, Porto-Novo, etc.
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders  Order[]
+  reviews Review[]
+
+  @@map("customers")
+}
+
+// Paramètres boutique vendeur
+model ShopSettings {
+  id            String   @id @default(cuid())
+  sellerId      String   @unique
+  themeColor    String   @default("#FF6B35")
+  customMessage String?
+  showPhone     Boolean  @default(true)
+  showEmail     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  seller Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@map("shop_settings")
+}
+
+// Produits physiques
+model Product {
+  id          String       @id @default(cuid())
+  sellerId    String
+  title       String
+  description String
+  price       Int          // en FCFA
+  category    String
+  images      String[]     // URLs Cloudinary
+  videoUrl    String?
+  stock       Int          @default(0)
+  isActive    Boolean      @default(false)
+  isFeatured  Boolean      @default(false)
+  views       Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  // Relations
+  seller      Seller   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  orderItems  OrderItem[]
+  reviews     Review[]
+  categories  ProductCategory[]
+
+  @@map("products")
+}
+
+// Services
+model Service {
+  id          String     @id @default(cuid())
+  sellerId    String
+  title       String
+  description String
+  price       Int        // en FCFA (0 si négociable)
+  isNegotiable Boolean   @default(false)
+  category    String
+  images      String[]   // Portfolio
+  videoUrl    String?
+  isActive    Boolean    @default(false)
+  isFeatured  Boolean    @default(false)
+  views       Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  seller      Seller   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  orderItems  OrderItem[]
+  reviews     Review[]
+
+  @@map("services")
+}
+
+// Ebooks (produits numériques)
+model Ebook {
+  id          String   @id @default(cuid())
+  sellerId    String
+  title       String
+  description String
+  price       Int      // en FCFA
+  coverImage  String   // URL Cloudinary
+  pdfUrl      String   // URL Cloudinary sécurisée
+  previewUrl  String?  // URL preview
+  isActive    Boolean  @default(false)
+  isFeatured  Boolean  @default(false)
+  downloads   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  seller      Seller   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  orderItems  OrderItem[]
+  reviews     Review[]
+
+  @@map("ebooks")
+}
+
+// Catégories de produits
+model ProductCategory {
+  id         String @id @default(cuid())
+  name       String @unique
+  icon       String?
+  parentId   String?
+  createdAt  DateTime @default(now())
+
+  products   Product[]
+  parent     ProductCategory? @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children   ProductCategory[] @relation("CategoryHierarchy")
+
+  @@map("product_categories")
+}
+
+// Commandes
+model Order {
+  id            String      @id @default(cuid())
+  customerId    String
+  status        OrderStatus @default(PENDING)
+  totalAmount   Int         // en FCFA
+  shippingCost  Int         @default(0)
+  deliveryCity  String?
+  deliveryAddress String?
+  paymentMethod String?
+  paymentRef    String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  // Relations
+  customer   Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  user       User         @relation(fields: [customerId], references: [id])
+  orderItems OrderItem[]
+
+  @@map("orders")
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+// Détails commande
+model OrderItem {
+  id         String      @id @default(cuid())
+  orderId    String
+  productId  String?
+  serviceId  String?
+  ebookId    String?
+  quantity   Int         @default(1)
+  price      Int         // en FCFA
+  itemType   ItemType
+
+  // Relations
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product  Product? @relation(fields: [productId], references: [id])
+  service  Service? @relation(fields: [serviceId], references: [id])
+  ebook    Ebook?   @relation(fields: [ebookId], references: [id])
+
+  @@map("order_items")
+}
+
+enum ItemType {
+  PRODUCT
+  SERVICE
+  EBOOK
+}
+
+// Avis
+model Review {
+  id         String   @id @default(cuid())
+  userId     String
+  sellerId   String?
+  productId  String?
+  serviceId  String?
+  ebookId    String?
+  rating     Int      // 1-5
+  comment    String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seller   Seller?  @relation(fields: [sellerId], references: [id])
+  product  Product? @relation(fields: [productId], references: [id])
+  service  Service? @relation(fields: [serviceId], references: [id])
+  ebook    Ebook?   @relation(fields: [ebookId], references: [id])
+
+  @@map("reviews")
+}
+
+// Messages chat
+model Message {
+  id        String       @id @default(cuid())
+  senderId  String
+  receiverId String
+  content   String
+  type      MessageType @default(TEXT)
+  fileUrl   String?
+  isRead    Boolean      @default(false)
+  createdAt DateTime     @default(now())
+
+  // Relations
+  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@map("messages")
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+}
+
+// Coupons promotionnels
+model Coupon {
+  id        String   @id @default(cuid())
+  sellerId  String
+  code      String   @unique
+  discount  Int      // pourcentage ou montant fixe
+  type      CouponType
+  minAmount Int?     // montant minimum
+  maxUses   Int?
+  usedCount Int      @default(0)
+  isActive  Boolean  @default(true)
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  seller Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@map("coupons")
+}
+
+enum CouponType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+// Retraits vendeurs
+model Withdrawal {
+  id          String         @id @default(cuid())
+  sellerId    String
+  amount      Int            // en FCFA
+  method      PaymentMethod
+  phoneNumber String?
+  status      WithdrawalStatus @default(PENDING)
+  adminNote   String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  seller Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@map("withdrawals")
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PROCESSED
+}
+
+enum PaymentMethod {
+  MTN_MOMO
+  MOOV_MONEY
+  CELTIIS_CASH
+}
+
+// NextAuth.js
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
